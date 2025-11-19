@@ -1,0 +1,382 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tic Tac Toe</title>
+    <style>
+        :root {
+            font-family: 'Segoe UI', Tahoma, sans-serif;
+            background: #f6f7fb;
+            color: #1f2933;
+        }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .app-shell {
+            background: white;
+            padding: 32px;
+            border-radius: 16px;
+            box-shadow: 0 20px 80px rgba(15, 23, 42, 0.15);
+            max-width: 420px;
+            width: 100%;
+        }
+        h1 {
+            margin-top: 0;
+            text-align: center;
+            font-size: 1.75rem;
+        }
+        .board {
+            margin: 24px auto;
+            width: 320px;
+            max-width: 100%;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+        }
+        button.cell {
+            height: 90px;
+            font-size: 2.5rem;
+            border-radius: 12px;
+            border: 2px solid #d1d5db;
+            cursor: pointer;
+            background: #f9fafb;
+            transition: transform 120ms ease, background 120ms ease;
+            position: relative;
+            overflow: visible;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        button.cell .mark {
+            display: inline-block;
+            min-width: 1em;
+            transition: color 150ms ease;
+        }
+        button.cell.thump .mark {
+            animation: thumpMark 260ms ease both;
+        }
+        button.cell:hover:not(:disabled) {
+            background: #eef2ff;
+            transform: translateY(-1px);
+        }
+        button.cell:disabled {
+            cursor: not-allowed;
+            background: #e5e7eb;
+            color: #4b5563;
+        }
+        button.cell::after {
+            content: "";
+            position: absolute;
+            inset: 15% 10%;
+            border-radius: 999px;
+            background: radial-gradient(circle, rgba(79,70,229,0.35) 0%, rgba(99,102,241,0.0) 70%);
+            opacity: 0;
+            pointer-events: none;
+        }
+        button.cell.thump::after {
+            animation: dustBurst 350ms ease-out forwards;
+        }
+        button.cell.winner {
+            border-color: #f97316;
+            background: #fff7ed;
+            box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.35);
+        }
+        .status {
+            text-align: center;
+            margin-bottom: 16px;
+            min-height: 1.5em;
+            font-weight: 600;
+        }
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        select, button.action {
+            padding: 10px 14px;
+            border-radius: 10px;
+            border: 1px solid #cbd5f5;
+            font-size: 1rem;
+        }
+        button.action {
+            background: #6366f1;
+            color: white;
+            border: none;
+            cursor: pointer;
+            transition: background 120ms ease;
+        }
+        button.action:hover {
+            background: #4f46e5;
+        }
+        footer {
+            text-align: center;
+            font-size: 0.9rem;
+            color: #6b7280;
+            margin-top: 20px;
+        }
+        @keyframes thumpMark {
+            0% { transform: scale(0.2) rotate(-10deg); opacity: 0; }
+            60% { transform: scale(1.1) rotate(4deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+        @keyframes dustBurst {
+            0% { transform: scale(0.4); opacity: 0; }
+            20% { opacity: 0.4; }
+            100% { transform: scale(1.4); opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+    <div class="app-shell">
+        <h1>Tic Tac Toe</h1>
+        <div class="controls">
+            <label>
+                Play as:
+                <select id="markerSelect">
+                    <option value="X">X (goes first)</option>
+                    <option value="O">O (goes second)</option>
+                </select>
+            </label>
+            <button class="action" id="newGame">Start / Reset Game</button>
+        </div>
+        <div class="status" id="status">Click "Start" to begin.</div>
+        <div class="board" id="board"></div>
+        <footer>Beat the perfect AI if you can!</footer>
+    </div>
+    <script>
+        const WINNING_LINES = [
+            [0, 1, 2], [3, 4, 5], [6, 7, 8],
+            [0, 3, 6], [1, 4, 7], [2, 5, 8],
+            [0, 4, 8], [2, 4, 6]
+        ];
+
+        const boardEl = document.getElementById('board');
+        const statusEl = document.getElementById('status');
+        const markerSelect = document.getElementById('markerSelect');
+        const newGameBtn = document.getElementById('newGame');
+
+        let board = Array(9).fill(null);
+        let human = 'X';
+        let ai = 'O';
+        let currentPlayer = 'X';
+        let isGameActive = false;
+        let audioCtx = null;
+
+        function getAudioContext() {
+            if (audioCtx) return audioCtx;
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            audioCtx = new Ctx();
+            return audioCtx;
+        }
+
+        function playThump() {
+            const ctx = getAudioContext();
+            if (!ctx) return;
+            if (ctx.state === 'suspended') {
+                ctx.resume();
+            }
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            const now = ctx.currentTime;
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(180, now);
+            osc.frequency.exponentialRampToValueAtTime(80, now + 0.25);
+            gain.gain.setValueAtTime(0.25, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+            osc.connect(gain).connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.3);
+        }
+
+        window.addEventListener('pointerdown', () => getAudioContext()?.resume(), { once: true });
+
+        function initBoard() {
+            boardEl.innerHTML = '';
+            for (let i = 0; i < 9; i++) {
+                const btn = document.createElement('button');
+                btn.className = 'cell';
+                btn.dataset.index = i;
+                btn.addEventListener('click', onHumanMove);
+                const mark = document.createElement('span');
+                mark.className = 'mark';
+                btn.appendChild(mark);
+                boardEl.appendChild(btn);
+            }
+        }
+
+        function render() {
+            [...boardEl.children].forEach((btn, idx) => {
+                const markEl = btn.querySelector('.mark');
+                const nextMark = board[idx] ?? '';
+                const prevMark = btn.dataset.mark ?? '';
+                if (markEl) {
+                    markEl.textContent = nextMark;
+                }
+                if (prevMark !== nextMark) {
+                    btn.dataset.mark = nextMark;
+                    btn.classList.remove('thump');
+                    void btn.offsetWidth;
+                    if (nextMark) {
+                        btn.classList.add('thump');
+                        playThump();
+                    }
+                }
+                btn.disabled = !isGameActive || board[idx] !== null || currentPlayer !== human;
+            });
+        }
+
+        function detectResult(state) {
+            for (const [a, b, c] of WINNING_LINES) {
+                if (state[a] && state[a] === state[b] && state[a] === state[c]) {
+                    return { winner: state[a], line: [a, b, c] };
+                }
+            }
+            if (state.every(Boolean)) {
+                return { winner: 'draw', line: [] };
+            }
+            return null;
+        }
+
+        function availableMoves(state) {
+            const moves = [];
+            state.forEach((value, idx) => {
+                if (value === null) moves.push(idx);
+            });
+            return moves;
+        }
+
+        function minimax(state, turn) {
+            const result = detectResult(state);
+            if (result?.winner === ai) return 10;
+            if (result?.winner === human) return -10;
+            if (result?.winner === 'draw') return 0;
+
+            if (turn === ai) {
+                let bestScore = -Infinity;
+                for (const idx of availableMoves(state)) {
+                    state[idx] = ai;
+                    bestScore = Math.max(bestScore, minimax(state, human));
+                    state[idx] = null;
+                }
+                return bestScore;
+            } else {
+                let bestScore = Infinity;
+                for (const idx of availableMoves(state)) {
+                    state[idx] = human;
+                    bestScore = Math.min(bestScore, minimax(state, ai));
+                    state[idx] = null;
+                }
+                return bestScore;
+            }
+        }
+
+        function bestComputerMove() {
+            let bestScore = -Infinity;
+            let bestIdx = null;
+            for (const idx of availableMoves(board)) {
+                board[idx] = ai;
+                const score = minimax(board, human);
+                board[idx] = null;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestIdx = idx;
+                }
+            }
+            return bestIdx;
+        }
+
+        function highlightWinningLine(line) {
+            [...boardEl.children].forEach((btn, idx) => {
+                if (!line) {
+                    btn.classList.remove('winner');
+                } else if (line.includes(idx)) {
+                    btn.classList.add('winner');
+                } else {
+                    btn.classList.remove('winner');
+                }
+            });
+        }
+
+        function endGame(message) {
+            isGameActive = false;
+            statusEl.textContent = message;
+            render();
+        }
+
+        function checkForEndState() {
+            const result = detectResult(board);
+            if (!result) return false;
+            if (result.winner === 'draw') {
+                highlightWinningLine(null);
+                endGame("It's a draw!");
+            } else if (result.winner === human) {
+                highlightWinningLine(result.line);
+                endGame('You win!');
+            } else {
+                highlightWinningLine(result.line);
+                endGame('Computer wins.');
+            }
+            return true;
+        }
+
+        function onHumanMove(event) {
+            if (!isGameActive || currentPlayer !== human) return;
+            const idx = Number(event.currentTarget.dataset.index);
+            if (board[idx]) return;
+            board[idx] = human;
+            currentPlayer = ai;
+            statusEl.textContent = 'Computer thinking.';
+            render();
+            if (checkForEndState()) return;
+            setTimeout(() => {
+                const move = bestComputerMove();
+                if (move !== null) board[move] = ai;
+                currentPlayer = human;
+                render();
+                if (!checkForEndState()) {
+                    statusEl.textContent = 'Your turn.';
+                }
+            }, 350);
+        }
+
+        function startGame() {
+            board = Array(9).fill(null);
+            human = markerSelect.value;
+            ai = human === 'X' ? 'O' : 'X';
+            currentPlayer = 'X';
+            isGameActive = true;
+            highlightWinningLine(null);
+            statusEl.textContent = human === 'X' ? 'Your turn.' : 'Computer starts.';
+            render();
+            if (human === 'O') {
+                setTimeout(() => {
+                    const move = bestComputerMove();
+                    if (move !== null) {
+                        board[move] = ai;
+                        currentPlayer = human;
+                        render();
+                        statusEl.textContent = 'Your turn.';
+                    }
+                }, 350);
+            }
+        }
+
+        newGameBtn.addEventListener('click', startGame);
+        markerSelect.addEventListener('change', () => {
+            if (isGameActive) startGame();
+        });
+
+        initBoard();
+        render();
+    </script>
+</body>
+</html>
